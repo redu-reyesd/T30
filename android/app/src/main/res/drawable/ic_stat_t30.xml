@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thermometer glyph for the foreground-service notification (API 26+ tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.5,5 a1.5,1.5 0 0 1 3,0 v9.62 A3.5,3.5 0 1 1 10.5,14.62 Z" />
+</vector>

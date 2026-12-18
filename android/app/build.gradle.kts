@@ -27,6 +27,8 @@ android {
 }
 
 dependencies {
+    // M3: coroutines for the live polling loop + foreground service
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     testImplementation("junit:junit:4.13.2")
 }
 

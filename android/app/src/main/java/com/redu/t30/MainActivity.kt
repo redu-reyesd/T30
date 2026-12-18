@@ -1,7 +1,12 @@
 package com.redu.t30
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,36 +14,42 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.redu.t30.obd.LiveObd
+import com.redu.t30.obd.LiveObdSource
+import com.redu.t30.service.ObdService
 import com.redu.t30.ui.BatteryBarView
 import com.redu.t30.ui.DemoFeed
 import com.redu.t30.ui.GaugeView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
- * M2 — gauge UI (Canvas dials) driven by [DemoFeed].
- * M3 replaces the feed with live scanner polling in a foreground service.
+ * M3 — dashboard for the live OBD feed.
+ *
+ * Gauges are driven by [LiveObd]: the foreground service ([ObdService]) polls
+ * the Steren scanner with auto-reconnect, so monitoring survives screen-off.
+ * DEMO mode keeps the M2 fake feed for UI testing without a scanner.
  * See ANDROID_PLAN.md in the repo root for the full strategy.
  */
 class MainActivity : Activity() {
 
     private val feed = DemoFeed()
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var tempGauge: GaugeView
     private lateinit var rpmGauge: GaugeView
     private lateinit var speedGauge: GaugeView
     private lateinit var batteryBar: BatteryBarView
     private lateinit var statusText: TextView
+    private lateinit var modeButton: Button
+    private lateinit var monitorButton: Button
 
-    private val ticker = object : Runnable {
-        override fun run() {
-            val r = feed.step()
-            tempGauge.value = r.tempC
-            rpmGauge.value = r.rpm?.toFloat()
-            speedGauge.value = r.speedKmh?.toFloat()
-            batteryBar.value = r.volts
-            handler.postDelayed(this, 1000)
-        }
-    }
+    private var live = true
+    private var monitoring = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,19 +65,17 @@ class MainActivity : Activity() {
             text = "T30 MONITOR"
             setTextColor(Color.WHITE)
             textSize = 20f
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             gravity = Gravity.CENTER
-        }, lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()))
+        }, matchWrap())
 
         statusText = TextView(this).apply {
-            text = "DEMO MODE — fake data (live scanner in M3)"
+            text = "LIVE — starting…"
             setTextColor(Color.parseColor("#9AA0A6"))
             textSize = 13f
             gravity = Gravity.CENTER
         }
-        root.addView(statusText, lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()).apply {
-            setMargins(0, dp(4), 0, dp(12))
-        })
+        root.addView(statusText, matchWrap().apply { setMargins(0, dp(4), 0, dp(12)) })
 
         // Coolant temp — the gauge this app exists for
         tempGauge = gauge("COOLANT °C", 0f, 150f, warning = 105f, critical = 115f)
@@ -78,22 +87,99 @@ class MainActivity : Activity() {
         speedGauge = gauge("SPEED km/h", 0f, 180f)
         row.addView(rpmGauge, gaugeRowLp())
         row.addView(speedGauge, gaugeRowLp())
-        root.addView(row, lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()))
+        root.addView(row, matchWrap())
 
         batteryBar = BatteryBarView(this)
         root.addView(batteryBar, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)).apply {
-            setMargins(0, dp(12), 0, dp(12))
+            setMargins(0, dp(12), 0, dp(4))
         })
 
-        root.addView(scenarioButtons(), lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()))
+        // Controls: LIVE/DEMO toggle + monitoring start/stop
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modeButton = Button(this).apply {
+            text = "MODE: LIVE"
+            textSize = 12f
+            setOnClickListener { toggleMode() }
+        }
+        monitorButton = Button(this).apply {
+            text = "STOP MONITORING"
+            textSize = 12f
+            setOnClickListener { toggleMonitoring() }
+        }
+        controls.addView(modeButton, buttonLp())
+        controls.addView(monitorButton, buttonLp())
+        root.addView(controls, matchWrap().apply { setMargins(0, dp(8), 0, 0) })
+
+        root.addView(scenarioButtons(), matchWrap())
 
         setContentView(root)
-        handler.postDelayed(ticker, 300)
+
+        // Live data → gauges. StateFlow replays the current value on collect,
+        // so the UI is immediately consistent after rotation/restart.
+        scope.launch {
+            LiveObd.state.collect { snap -> if (live) renderLive(snap) }
+        }
+
+        // Notification permission (API 33+); no-op when already granted
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        }
+
+        startForegroundService(Intent(this, ObdService::class.java))
+        handler.postDelayed(demoTicker, 1000)
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(ticker)
+        scope.cancel()
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    /** M2 demo ticker: drives [DemoFeed] while in DEMO mode. */
+    private val demoTicker = object : Runnable {
+        override fun run() {
+            if (!live) {
+                val r = feed.step()
+                tempGauge.value = r.tempC
+                rpmGauge.value = r.rpm?.toFloat()
+                speedGauge.value = r.speedKmh?.toFloat()
+                batteryBar.value = r.volts
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun toggleMode() {
+        live = !live
+        modeButton.text = if (live) "MODE: LIVE" else "MODE: DEMO"
+        if (!live) statusText.text = "DEMO MODE — scenario: ${feed.scenario.name}"
+    }
+
+    private fun toggleMonitoring() {
+        monitoring = !monitoring
+        monitorButton.text = if (monitoring) "STOP MONITORING" else "START MONITORING"
+        val intent = Intent(this, ObdService::class.java)
+        if (monitoring) {
+            startForegroundService(intent)
+        } else {
+            stopService(intent)
+            LiveObd.stop() // immediate reset; the service's onDestroy does this too
+        }
+    }
+
+    private fun renderLive(snap: LiveObdSource.Snapshot) {
+        tempGauge.value = snap.tempC?.toFloat()
+        rpmGauge.value = snap.rpm?.toFloat()
+        speedGauge.value = snap.speedKmh?.toFloat()
+        batteryBar.value = snap.volts?.toFloat()
+        statusText.text = when {
+            !monitoring -> "Monitoring stopped"
+            snap.state == LiveObdSource.ConnState.CONNECTED -> "LIVE — connected to scanner"
+            snap.state == LiveObdSource.ConnState.CONNECTING -> "LIVE — connecting to scanner…"
+            else -> "LIVE — scanner unreachable, retrying (${snap.error ?: "no response"})"
+        }
     }
 
     private fun gauge(label: String, min: Float, max: Float, warning: Float? = null, critical: Float? = null) =
@@ -121,16 +207,21 @@ class MainActivity : Activity() {
                 textSize = 12f
                 setOnClickListener {
                     feed.setScenario(scenario)
-                    statusText.text = "DEMO MODE — scenario: ${scenario.name}"
+                    if (!live) statusText.text = "DEMO MODE — scenario: ${scenario.name}"
                 }
             }
             row.addView(b, LinearLayout.LayoutParams(0, wrap(), 1f).apply {
-                setMargins(dp(4), 0, dp(4), 0)
+                setMargins(dp(4), dp(8), dp(4), 0)
             })
         }
         return row
     }
 
+    private fun buttonLp() = LinearLayout.LayoutParams(0, wrap(), 1f).apply {
+        setMargins(dp(4), 0, dp(4), 0)
+    }
+
+    private fun matchWrap() = lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap())
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun wrap() = LinearLayout.LayoutParams.WRAP_CONTENT
     private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(w, h)
