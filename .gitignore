@@ -1,0 +1,16 @@
+# Python venv (never commit)
+Lib/
+Scripts/
+pyvenv.cfg
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Editor
+.vscode/
+
+# OS
+Thumbs.db
+.DS_Store

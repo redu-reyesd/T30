@@ -66,13 +66,17 @@ while True:
     if datos:
         print(f"Lectura ECU: {datos}")
         try:
-            if datos["temp_c"] > 95:
-                engine.say("Warning: Coolant temperature is critical")
+            if datos.get("temp_c", 0) > 95:
+                t = datos.get("temp_c")
+                msg = (f"Warning: coolant temperature is critical. "
+                       f"Current temperature {t} degrees Celsius") if t is not None else \
+                      "Warning: coolant temperature is critical"
+                engine.say(msg)
                 time.sleep(4)
                 engine.runAndWait()
-               
-        except:
-            pass        
+
+        except Exception:
+            pass
     else:
         print("Esperando respuesta de la ECU...")
 
