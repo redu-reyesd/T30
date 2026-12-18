@@ -38,20 +38,31 @@ Key decision: **native Kotlin**, not a webview/Python port. Reasons:
 
 ## 3. Gauges (UI)
 
-- **Coolant temp**: 40–150 °C dial, green→amber→red zones, redline at 95+
+- **Coolant temp**: 0–150 °C dial — green < 105, **orange 105–115 (warning)**,
+  **red 115+ (critical)**; big numeric readout always visible
 - **RPM**: 0–8000 tach, redline ~6500
 - **Speed**: 0–180 km/h
 - **Battery**: 10–16 V bar (low-voltage warning < 11.5 V)
 - Big numeric readout under each dial (current value always visible)
 
-## 4. Voice alarm (improved per request)
+## 4. Voice alarm (two-tier, per agreed thresholds)
 
-- Threshold: temp > 95 °C (configurable in settings)
-- **Message includes the current value**:
-  "Warning: coolant temperature is critical. Current temperature 103 degrees"
-- Hysteresis: re-arm only after temp drops below 90 °C (no spam)
-- Cooldown: max one announcement per 60 s even if still critical
-- TTS via Android `TextToSpeech`, volume forced to max during alert
+Both tiers include the **current temperature** in the message, e.g.
+"Warning: engine temperature rising. Current temperature 108 degrees" /
+"Critical: engine is overheating. Current temperature 118 degrees".
+
+| Tier     | Temp range | Voice cadence                        | Re-arm condition |
+|----------|-----------|--------------------------------------|------------------|
+| Caution  | 105–115 °C | every 2 min while temp stays in range | drops below 105 °C |
+| Critical | 115 °C+    | every 15 s while temp stays at 115+   | drops below 115 °C |
+
+- Escalation: if temp climbs from caution into critical while a caution
+  alert is pending, fire the critical alert immediately (don't wait for
+  the 2-min timer).
+- De-escalation: returning to normal resets both timers.
+- Hysteresis built into re-arm bands (105/115) to prevent flapping.
+- TTS via Android `TextToSpeech`, volume forced to max during alerts.
+- All thresholds + cadences configurable in the settings screen.
 
 ## 5. Project setup
 
