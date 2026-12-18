@@ -17,6 +17,7 @@ import android.widget.TextView
 import com.redu.t30.obd.LiveObd
 import com.redu.t30.obd.LiveObdSource
 import com.redu.t30.service.ObdService
+import com.redu.t30.settings.SettingsActivity
 import com.redu.t30.ui.BatteryBarView
 import com.redu.t30.ui.DemoFeed
 import com.redu.t30.ui.GaugeView
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var modeButton: Button
     private lateinit var monitorButton: Button
+    private lateinit var settingsButton: Button
 
     private var live = true
     private var monitoring = true
@@ -106,8 +108,16 @@ class MainActivity : Activity() {
             textSize = 12f
             setOnClickListener { toggleMonitoring() }
         }
+        settingsButton = Button(this).apply {
+            text = "SETTINGS"
+            textSize = 12f
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            }
+        }
         controls.addView(modeButton, buttonLp())
         controls.addView(monitorButton, buttonLp())
+        controls.addView(settingsButton, buttonLp())
         root.addView(controls, matchWrap().apply { setMargins(0, dp(8), 0, 0) })
 
         root.addView(scenarioButtons(), matchWrap())

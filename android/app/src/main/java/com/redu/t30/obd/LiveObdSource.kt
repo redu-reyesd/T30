@@ -22,11 +22,15 @@ import kotlinx.coroutines.launch
  * exponential backoff (1s, 2s, 4s, … capped at 30s), so a dropped Wi-Fi link
  * or a sleepy scanner recovers on its own.
  *
- * JVM-only (coroutines, no Android) — the transport is injected, so the whole
- * loop is unit-testable with a fake.
+ * [scannerHost] is read on every (re)connect, so a settings change applies
+ * after [restart]. NOTE: [transportFactory] must stay nullable-with-default-
+ * null — a non-null default lambda would capture the constructor parameter
+ * instead of the live property, silently freezing the host. JVM-only
+ * (coroutines, no Android); inject a fake transport to unit-test the loop.
  */
 class LiveObdSource(
-    private val transportFactory: () -> ObdTransport = { ScannerClient() },
+    var scannerHost: String = DEFAULT_SCANNER_HOST,
+    private val transportFactory: (() -> ObdTransport)? = null,
 ) {
 
     enum class ConnState { DISCONNECTED, CONNECTING, CONNECTED }
@@ -47,6 +51,10 @@ class LiveObdSource(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
+    /** Resolves at call time so [scannerHost] changes apply on reconnect. */
+    private fun newTransport(): ObdTransport =
+        transportFactory?.invoke() ?: ScannerClient(host = scannerHost)
+
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch { runLoop() }
@@ -58,10 +66,16 @@ class LiveObdSource(
         _state.value = Snapshot()
     }
 
+    /** Reconnect from scratch — used after settings (e.g. new scanner IP). */
+    fun restart() {
+        stop()
+        start()
+    }
+
     private suspend fun runLoop() {
         var attempt = 0
         while (currentCoroutineContext().isActive) {
-            val transport = transportFactory()
+            val transport = newTransport()
             try {
                 _state.update { it.copy(state = ConnState.CONNECTING, error = null) }
                 transport.connect()
@@ -102,6 +116,7 @@ class LiveObdSource(
     }
 
     companion object {
+        const val DEFAULT_SCANNER_HOST = "192.168.0.10"
         private const val POLL_DELAY_MS = 300L
         private const val MAX_BACKOFF_MS = 30_000L
 
@@ -124,4 +139,10 @@ object LiveObd {
 
     fun start() = source.start()
     fun stop() = source.stop()
+    fun restart() = source.restart()
+
+    /** Applies a settings change (scanner IP) to the next reconnect. */
+    fun setScannerHost(host: String) {
+        source.scannerHost = host
+    }
 }

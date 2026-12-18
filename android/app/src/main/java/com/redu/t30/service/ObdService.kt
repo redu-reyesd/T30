@@ -9,8 +9,11 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import com.redu.t30.R
+import com.redu.t30.alert.AlertEngine
+import com.redu.t30.alert.TtsSpeaker
 import com.redu.t30.obd.LiveObd
 import com.redu.t30.obd.LiveObdSource
+import com.redu.t30.settings.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,13 +22,19 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * M3 foreground service: keeps OBD polling alive with the screen off and
- * shows an ongoing notification with the live coolant temperature.
+ * M3+M4 foreground service: keeps OBD polling alive with the screen off,
+ * shows an ongoing notification with the live coolant temperature and runs
+ * the two-tier voice alert engine (caution 105–115 °C every 2 min,
+ * critical 115 °C+ every 15 s, temp always in the message).
+ *
  * START_STICKY so the system restarts it if killed.
  */
 class ObdService : Service() {
 
     private lateinit var notificationManager: NotificationManager
+    private lateinit var settings: SettingsStore
+    private lateinit var speaker: TtsSpeaker
+    private lateinit var alertEngine: AlertEngine
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var observeJob: Job? = null
 
@@ -33,16 +42,30 @@ class ObdService : Service() {
         super.onCreate()
         notificationManager = getSystemService(NotificationManager::class.java)
         createChannel()
+        settings = SettingsStore(this)
+        speaker = TtsSpeaker(this)
+        alertEngine = AlertEngine(speaker)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat(buildNotification(LiveObd.state.value))
+        LiveObd.setScannerHost(settings.load().scannerIp)
         LiveObd.start()
-        // Mirror connection state + temperature into the notification.
+        if (intent?.action == ACTION_APPLY_SETTINGS) {
+            // Settings changed (e.g. new scanner IP or thresholds): reconnect now.
+            LiveObd.restart()
+        }
+        // Mirror connection state + temperature into the notification and feed
+        // the alert engine. StateFlow emits ~1/s (lastUpdateMs changes per
+        // poll), which is plenty for the alert cadence checks.
         observeJob?.cancel()
         observeJob = scope.launch {
             LiveObd.state.collect { snap ->
                 notificationManager.notify(NOTIF_ID, buildNotification(snap))
+                val spoken = alertEngine.update(snap.tempC, settings.load(), System.currentTimeMillis())
+                if (spoken != null) {
+                    android.util.Log.i("T30Alert", "SPOKEN [${spoken.zone}] ${spoken.text}")
+                }
             }
         }
         return START_STICKY
@@ -51,6 +74,7 @@ class ObdService : Service() {
     override fun onDestroy() {
         observeJob?.cancel()
         scope.cancel()
+        speaker.shutdown()
         LiveObd.stop()
         super.onDestroy()
     }
@@ -97,6 +121,7 @@ class ObdService : Service() {
 
     companion object {
         const val CHANNEL_ID = "t30_monitor"
+        const val ACTION_APPLY_SETTINGS = "com.redu.t30.APPLY_SETTINGS"
         private const val NOTIF_ID = 1
     }
 }

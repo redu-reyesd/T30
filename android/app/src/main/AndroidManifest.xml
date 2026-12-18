@@ -21,6 +21,11 @@
             </intent-filter>
         </activity>
 
+        <!-- M4: settings (scanner IP + alert thresholds) -->
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:exported="false" />
+
         <!-- M3: foreground service keeps OBD polling alive with the screen off.
              specialUse: continuous vehicle monitoring doesn't fit dataSync's
              6h cumulative cap; the subtype property documents the use case. -->
