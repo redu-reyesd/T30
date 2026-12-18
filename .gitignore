@@ -11,6 +11,12 @@ __pycache__/
 # Editor
 .vscode/
 
+# Android / Gradle
+android/.gradle/
+android/**/build/
+android/local.properties
+android/captures/
+
 # OS
 Thumbs.db
 .DS_Store
