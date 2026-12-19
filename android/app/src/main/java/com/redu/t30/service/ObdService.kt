@@ -45,6 +45,9 @@ class ObdService : Service() {
         settings = SettingsStore(this)
         speaker = TtsSpeaker(this)
         alertEngine = AlertEngine(speaker)
+        // Scanner APs have no internet; bind OBD sockets to Wi-Fi so Android
+        // can't silently route the connection over mobile data.
+        WifiNetworkBinder.install(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

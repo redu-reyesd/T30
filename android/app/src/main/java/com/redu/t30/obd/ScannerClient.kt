@@ -28,7 +28,11 @@ class ScannerClient(
         // `port` would resolve to Socket.getPort() (synthetic property of the
         // apply receiver), shadowing this class's `port` and yielding port 0.
         val address = InetSocketAddress(host, port)
-        socket = Socket().apply {
+        val s = Socket()
+        // Pin to the Wi-Fi network before connecting when a binder is installed
+        // (see SocketBinding) — otherwise Android may route via mobile data.
+        SocketBinding.preConnect?.invoke(s)
+        socket = s.apply {
             connect(address, connectTimeoutMs)
             soTimeout = readTimeoutMs
         }
