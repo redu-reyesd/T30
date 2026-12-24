@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
@@ -22,6 +25,10 @@ import com.redu.t30.service.ObdService
  * [ObdService.ACTION_APPLY_SETTINGS].
  */
 class SettingsActivity : Activity() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var voiceStatus: TextView
+    private var testSpeaker: TtsSpeaker? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,17 +64,25 @@ class SettingsActivity : Activity() {
             setMargins(0, dp(12), 0, 0)
         })
 
+        voiceStatus = TextView(this).apply {
+            setTextColor(Color.parseColor("#9AA0A6"))
+            textSize = 13f
+        }
+        root.addView(voiceStatus, lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()).apply {
+            setMargins(0, dp(10), 0, 0)
+        })
+
+        // Pre-initialize the voice engine when the screen opens so the TEST
+        // button speaks immediately instead of waiting for async init.
+        testSpeaker = TtsSpeaker(this)
+        refreshVoiceStatus()
+        for (delayMs in longArrayOf(800, 2000, 4000)) {
+            handler.postDelayed({ refreshVoiceStatus() }, delayMs)
+        }
+
         val testButton = Button(this).apply {
             text = "TEST ALERT (voice)"
-            setOnClickListener {
-                // Voice check: speaks the exact caution message format the
-                // alert engine uses, on the ALARM audio stream. TTS
-                // initializes async, so keep the activity alive 5 s for the
-                // queued flush to play before shutdown.
-                val speaker = TtsSpeaker(this@SettingsActivity)
-                speaker.speak("Test alert. Coolant temperature is high. Current temperature 105 degrees Celsius")
-                root.postDelayed({ speaker.shutdown() }, 5000)
-            }
+            setOnClickListener { testVoice() }
         }
         root.addView(testButton, lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()).apply {
             setMargins(0, dp(12), 0, 0)
@@ -109,6 +124,56 @@ class SettingsActivity : Activity() {
         })
 
         setContentView(root)
+    }
+
+    override fun onDestroy() {
+        testSpeaker?.shutdown()
+        super.onDestroy()
+    }
+
+    /** Speak the exact caution message format the alert engine uses. */
+    private fun testVoice() {
+        val sp = testSpeaker ?: return
+        val audio = getSystemService(AudioManager::class.java)
+        val vol = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        if (!sp.isReady) {
+            val msg = sp.failReason
+                ?: "Voice engine still starting — wait a second and press TEST again"
+            Toast.makeText(
+                this,
+                if (sp.failReason != null) "Voice engine unavailable — $msg" else msg,
+                Toast.LENGTH_LONG,
+            ).show()
+        } else {
+            sp.speak("Test alert. Coolant temperature is high. Current temperature 105 degrees Celsius")
+            Toast.makeText(
+                this,
+                if (vol == 0) "Speaking — but ALARM volume is 0! Press VOLUME UP now to hear it"
+                else "Speaking on the ALARM stream (volume $vol/${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)})",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        refreshVoiceStatus()
+    }
+
+    /** Show voice-engine state + alarm volume so silence is never a mystery. */
+    private fun refreshVoiceStatus() {
+        val sp = testSpeaker
+        val audio = getSystemService(AudioManager::class.java)
+        val vol = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        val maxVol = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val engine = when {
+            sp == null -> "unknown"
+            sp.isReady -> "ready ✓"
+            sp.failReason != null ->
+                "NOT AVAILABLE — ${sp.failReason}. Install a speech engine (e.g. Google Speech Services) with voice data."
+            else -> "initializing…"
+        }
+        voiceStatus.text = "Voice engine: $engine\nAlarm volume: $vol/$maxVol" +
+            (if (vol == 0) "\n⚠ Volume is 0 — alerts would be SILENT. Raise the alarm volume!" else "")
+        voiceStatus.setTextColor(
+            if (vol == 0) Color.parseColor("#EF5350") else Color.parseColor("#9AA0A6"),
+        )
     }
 
     /** Label + input field appended to [root]; returns the input for later reading. */

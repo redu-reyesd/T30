@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import com.redu.t30.R
@@ -100,9 +101,13 @@ class ObdService : Service() {
             LiveObdSource.ConnState.CONNECTING -> "Connecting to scanner…"
             LiveObdSource.ConnState.DISCONNECTED -> "Scanner unreachable — retrying"
         }
+        // M4.3: a silent voice alert is usually a zeroed ALARM stream; surface
+        // it in the always-visible notification instead of failing quietly.
+        val audio = getSystemService(AudioManager::class.java)
+        val warn = if (audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0) " · ⚠ alarm vol 0" else ""
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("T30 Monitor")
-            .setContentText(text)
+            .setContentText(text + warn)
             .setSmallIcon(R.drawable.ic_stat_t30)
             .setOngoing(true)
             .build()
