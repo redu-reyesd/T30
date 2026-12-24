@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.redu.t30.alert.AlertConfig
+import com.redu.t30.alert.TtsSpeaker
 import com.redu.t30.service.ObdService
 
 /**
@@ -53,6 +54,22 @@ class SettingsActivity : Activity() {
             isChecked = current.alertsEnabled
         }
         root.addView(alertsCheck, lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()).apply {
+            setMargins(0, dp(12), 0, 0)
+        })
+
+        val testButton = Button(this).apply {
+            text = "TEST ALERT (voice)"
+            setOnClickListener {
+                // Voice check: speaks the exact caution message format the
+                // alert engine uses, on the ALARM audio stream. TTS
+                // initializes async, so keep the activity alive 5 s for the
+                // queued flush to play before shutdown.
+                val speaker = TtsSpeaker(this@SettingsActivity)
+                speaker.speak("Test alert. Coolant temperature is high. Current temperature 105 degrees Celsius")
+                root.postDelayed({ speaker.shutdown() }, 5000)
+            }
+        }
+        root.addView(testButton, lp(LinearLayout.LayoutParams.MATCH_PARENT, wrap()).apply {
             setMargins(0, dp(12), 0, 0)
         })
 

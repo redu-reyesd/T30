@@ -67,7 +67,15 @@ class GaugeView @JvmOverloads constructor(
 
     /** [warningFrom, criticalFrom) draws orange, [criticalFrom, max] red. Null = no zone. */
     var warningFrom: Float? = null
+        set(v) {
+            field = v
+            invalidate()
+        }
     var criticalFrom: Float? = null
+        set(v) {
+            field = v
+            invalidate()
+        }
 
     /** null → readout shows "--" and no needle. */
     var value: Float? = null

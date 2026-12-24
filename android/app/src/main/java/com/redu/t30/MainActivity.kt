@@ -18,6 +18,7 @@ import com.redu.t30.obd.LiveObd
 import com.redu.t30.obd.LiveObdSource
 import com.redu.t30.service.ObdService
 import com.redu.t30.settings.SettingsActivity
+import com.redu.t30.settings.SettingsStore
 import com.redu.t30.ui.BatteryBarView
 import com.redu.t30.ui.DemoFeed
 import com.redu.t30.ui.GaugeView
@@ -52,6 +53,7 @@ class MainActivity : Activity() {
 
     private var live = true
     private var monitoring = true
+    private val settings by lazy { SettingsStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,9 +81,11 @@ class MainActivity : Activity() {
         }
         root.addView(statusText, matchWrap().apply { setMargins(0, dp(4), 0, dp(12)) })
 
-        // Coolant temp — the gauge this app exists for
-        tempGauge = gauge("COOLANT °C", 0f, 150f, warning = 105f, critical = 115f)
+        // Coolant temp — the gauge this app exists for. Zone positions come
+        // from the saved alert thresholds (applyThresholds), not hardcoded.
+        tempGauge = gauge("COOLANT °C", 0f, 150f)
         root.addView(tempGauge, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(300)))
+        applyThresholds()
 
         // RPM + speed side by side
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -139,6 +143,20 @@ class MainActivity : Activity() {
 
         startForegroundService(Intent(this, ObdService::class.java))
         handler.postDelayed(demoTicker, 1000)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Pick up threshold edits made in SettingsActivity.
+        applyThresholds()
+    }
+
+    /** Mirror the saved alert thresholds onto the coolant gauge zones. */
+    private fun applyThresholds() {
+        if (!::tempGauge.isInitialized) return
+        val cfg = settings.load()
+        tempGauge.warningFrom = cfg.cautionC.toFloat()
+        tempGauge.criticalFrom = cfg.criticalC.toFloat()
     }
 
     override fun onDestroy() {
