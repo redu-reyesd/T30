@@ -13,6 +13,7 @@ class SettingsStore(context: Context) {
         cautionC = prefs.getInt(KEY_CAUTION, AlertConfig.CAUTION_C),
         criticalC = prefs.getInt(KEY_CRITICAL, AlertConfig.CRITICAL_C),
         alertsEnabled = prefs.getBoolean(KEY_ENABLED, true),
+        alertStream = prefs.getString(KEY_STREAM, "ALARM")!!,
     )
 
     fun save(config: AlertConfig) {
@@ -21,6 +22,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_CAUTION, config.cautionC)
             .putInt(KEY_CRITICAL, config.criticalC)
             .putBoolean(KEY_ENABLED, config.alertsEnabled)
+            .putString(KEY_STREAM, config.alertStream)
             .apply()
     }
 
@@ -30,5 +32,6 @@ class SettingsStore(context: Context) {
         private const val KEY_CAUTION = "caution_c"
         private const val KEY_CRITICAL = "critical_c"
         private const val KEY_ENABLED = "alerts_enabled"
+        private const val KEY_STREAM = "alert_stream"
     }
 }

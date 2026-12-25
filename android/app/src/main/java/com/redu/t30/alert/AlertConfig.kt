@@ -9,6 +9,8 @@ data class AlertConfig(
     val cautionC: Int = CAUTION_C,
     val criticalC: Int = CRITICAL_C,
     val alertsEnabled: Boolean = true,
+    /** Audio stream for spoken alerts: ALARM (default) / MEDIA / NOTIFICATION / RING. */
+    val alertStream: String = "ALARM",
 ) {
     companion object {
         const val DEFAULT_IP = "192.168.0.10"

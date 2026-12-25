@@ -44,7 +44,7 @@ class ObdService : Service() {
         notificationManager = getSystemService(NotificationManager::class.java)
         createChannel()
         settings = SettingsStore(this)
-        speaker = TtsSpeaker(this)
+        speaker = TtsSpeaker(this, settings.load().alertStream)
         alertEngine = AlertEngine(speaker)
         // Scanner APs have no internet; bind OBD sockets to Wi-Fi so Android
         // can't silently route the connection over mobile data.
@@ -56,7 +56,11 @@ class ObdService : Service() {
         LiveObd.setScannerHost(settings.load().scannerIp)
         LiveObd.start()
         if (intent?.action == ACTION_APPLY_SETTINGS) {
-            // Settings changed (e.g. new scanner IP or thresholds): reconnect now.
+            // Settings changed (e.g. new scanner IP, thresholds or audio
+            // stream): rebuild the voice stack and reconnect now.
+            speaker.shutdown()
+            speaker = TtsSpeaker(this, settings.load().alertStream)
+            alertEngine = AlertEngine(speaker)
             LiveObd.restart()
         }
         // Mirror connection state + temperature into the notification and feed
